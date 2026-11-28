@@ -166,7 +166,7 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 const MAG7=['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA'];
 const DEMO_BASE={SPY:680,QQQ:610,IWM:245,VIX:16.5,AAPL:270,MSFT:520,NVDA:190,AMZN:230,GOOGL:280,META:700,TSLA:420};
 const RF=0.04;
-const DEF={acct:100,maxSpend:50,stop:40,target:60,fee:0.65,spreadTarget:50,blockEarnings:true,paperDefault:true,dMin:0.35,dMax:0.60,dteMin:14,dteMax:60,maxSpr:10,minOI:250,alertScore:80,theme:'dark',
+const DEF={acct:100,maxSpend:50,stop:40,target:60,fee:0.35,spreadTarget:50,blockEarnings:true,paperDefault:true,dMin:0.35,dMax:0.60,dteMin:14,dteMax:60,maxSpr:10,minOI:250,alertScore:80,theme:'dark',
   watch:['SPY','QQQ','IWM','AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA']};
 const S={mode:'demo',token:'',env:'prod',base:'',cfg:JSON.parse(JSON.stringify(DEF)),q:{},hist:{},expsBy:{},chains:{},cidx:new Map(),positions:[],
   tab:'home',scanSeg:'opps',oppKind:'spread',tradeSeg:'open',earn:{},events:[],closed:[],signals:[],spreads:[],scanFilter:'all',moreSeg:'rules',view:{sym:'SPY',exp:null,afford:false},sheet:null,openPos:null,editWatch:false,gq:'',
