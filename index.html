@@ -562,7 +562,7 @@ async function realQuoteBT(sym,h,p,prog){const C=S.cfg,f=C.fee,trades=[],sigs=bt
     const entry=+c.ask,tgt=entry*(1+C.target/100),stop=entry*(1-C.stop/100),fut=h.slice(s.i+1,s.i+1+C.maxHold).map(x=>x.d);if(!fut.length)break;
     let qs=[];try{qs=await dolt('options',`SELECT date,bid FROM option_chain WHERE act_symbol='${sym}' AND call_put='${cp}' AND expiration='${c.expiration}' AND strike=${c.strike} AND date IN (${fut.map(x=>`'${x}'`).join(',')})`,30000)}catch(e){continue}
     const bd={};qs.forEach(x=>{bd[x.date]=+x.bid});let exit=null,why='time',j0=s.i;for(let j=1;j<=fut.length;j++){const b=bd[h[s.i+j].d];if(b==null)continue;exit=b;j0=s.i+j;if(b>=tgt){why='target';break}if(b<=stop){why='stop';break}}
-    if(exit==null)continue;trades.push({d0,d1:h[j0].d,type:s.type,K:+c.strike,exp:c.expiration,entry,exit,ret:((exit-entry)*100-2*f)/(entry*100+f),why,days:j0-s.i,real:true});busy=j0}
+    if(exit==null)continue;if(why==='time'&&j0-s.i<fut.length)why='last quote in data';trades.push({d0,d1:h[j0].d,type:s.type,K:+c.strike,exp:c.expiration,entry,exit,ret:((exit-entry)*100-2*f)/(entry*100+f),why,days:j0-s.i,real:true});busy=j0}
   return btSummary(trades,h,25)}
 async function doRealBT(){const B=S.bt;if(!B.res||B.res.length!==1)return;const{sym}=B.res[0],h=B.res[0].h;B.running=true;B.prog='Starting…';render();
   try{const r=await realQuoteBT(sym,h,B,t=>{B.prog=t;render()});B.res=[{sym,r,h,real:true}]}catch(e){S.err=netErr(e)}B.running=false;B.prog='';render()}
