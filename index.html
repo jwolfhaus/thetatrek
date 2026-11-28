@@ -359,7 +359,7 @@ function computeOpps(){const C=S.cfg,singles=[],spreads=[];
   S.opps=sortOps(singles);S.spreads=sortOps(spreads);S.oppsT=Date.now();
   for(const op of allOpps()){if(op.tier==='buy'||op.tier==='rich')logSignal(op);if(op.tier!=='buy')continue;const k=op.kind+op.sym+op.side;if(S.seen[k]&&Date.now()-S.seen[k]<15*60e3)continue;S.seen[k]=Date.now();
     if(S.booted)notify(`Buy ${opName(op)}`,`Score ${op.s.score} · costs ${usd(op.s.cost)}${op.tags[0]?' · '+op.tags[0]:''}`,'g',opOpen(op))}S.booted=true}
-function bestOf(side){const a=allOpps().filter(o=>o.side===side);return a.find(o=>o.tier==='buy')||a.find(o=>o.fits&&o.tier!=='meh')||a.find(o=>o.tier!=='meh')||a[0]}
+function bestOf(side){const a=(S.cfg.canSpread?allOpps():S.opps).filter(o=>o.side===side);return a.find(o=>o.tier==='buy')||a.find(o=>o.fits&&o.tier!=='meh')||a.find(o=>o.tier!=='meh')||a[0]}
 function goState(){const r=regime(),ses=session(),op=allOpps().find(x=>x.tier==='buy');
   if(!ses.open)return{tone:'r',label:'CLOSED',title:'Market is closed',sub:ses.label+'. Options trade 9:30am–4pm ET.',r};
   if(r.v>=28)return{tone:'r',label:'HIGH RISK',title:'Fear is too high',sub:'Options are overpriced right now. Protect your cash.',r};
@@ -454,7 +454,7 @@ function vOpps(){const f=S.scanFilter,kind=S.oppKind,src=kind==='spread'?S.sprea
   const age=Math.round((Date.now()-S.oppsT)/1000),cnt=(src,s)=>src.filter(o=>o.side===s&&o.tier!=='meh').length;
   return`<div class="card"><div class="between"><div><div class="ttl">Buy alerts</div><div class="muted sm">Sound + vibration when something scores ${S.cfg.alertScore}+, fits your budget, agrees with the trend and has no earnings trap.</div></div>${sw(S.alerts,'toggleAlerts()')}</div></div>
   <div class="seg" style="margin-bottom:10px"><button class="${kind==='spread'?'on':''}" onclick="S.oppKind='spread';render()">Spreads <span class="muted xs">(${S.spreads.filter(o=>o.fits&&o.tier!=='meh').length} fit)</span></button><button class="${kind==='single'?'on':''}" onclick="S.oppKind='single';render()">Single options <span class="muted xs">(${S.opps.filter(o=>o.fits&&o.tier!=='meh').length} fit)</span></button></div>
-  ${kind==='spread'?'<div class="muted xs" style="margin:0 4px 10px">${S.cfg.canSpread?'Buy one option, sell a cheaper one further out. Costs less, max loss is fixed, less time decay.':'<b>Learning view.</b> Spreads need options Level 3 — at Tradier that means a margin account ($2,000+). No buy alerts for spreads until you switch on “I can trade spreads” in Settings.'}</div>':''}
+  ${kind==='spread'?`<div class="muted xs" style="margin:0 4px 10px">${S.cfg.canSpread?'Buy one option, sell a cheaper one further out. Costs less, max loss is fixed, less time decay.':'<b>Learning view.</b> Spreads need options Level 3 — at Tradier that means a margin account ($2,000+). No buy alerts for spreads until you switch on “I can trade spreads” in Settings.'}</div>`:''}
   <div class="chips">${[['all','All'],['call',`Calls (${cnt(src,'call')})`],['put',`Puts (${cnt(src,'put')})`],['fits','Fits budget']].map(([v,t])=>`<button class="chip ${f===v?'on':''}" onclick="S.scanFilter='${v}';render()">${t}</button>`).join('')}</div>
   <div class="muted xs" style="margin:10px 4px">Scanning ${S.cfg.watch.length} tickers · calls and puts · ${Object.keys(S.chains).length} expirations · updated ${age}s ago</div>
   ${l.length?l.map(oppCard).join(''):`<div class="card empty">Nothing here yet. Option buyers win on clear moves — this fills up when a stock starts trending.</div>`}`}
