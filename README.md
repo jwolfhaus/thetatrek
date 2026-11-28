@@ -1,4 +1,4 @@
-# Thetaswap
+# ThetaTrek
 
 Options scanner, trade planner and trade monitor built around the Greeks, expected value after costs, and protecting small accounts.
 
