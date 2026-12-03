@@ -210,10 +210,12 @@ function scanSyms(){const ch=S.cfg.cheapScan&&S.mode==='live'?cheapList():[];ret
 /* ===== 24/7 TOKENIZED STOCKS (CoinGecko public API, no key) =====
    xStocks, Ondo, Robinhood, Coinbase & bStocks tokens trade nights and weekends. Their price is an early tell for the next open. */
 S.tok={};S.tokT=0;let tokBusy=false;
-async function fetchTok(){if(tokBusy)return;tokBusy=true;try{const all=[];for(const pg of[1,2]){const r=await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&category=tokenized-stock&order=volume_desc&per_page=250&page=${pg}`);if(!r.ok)break;all.push(...await r.json())}
+async function fetchTok(){if(tokBusy)return;tokBusy=true;try{const all=[],seen=new Set();for(const u of['category=tokenized-stock&page=1','category=tokenized-stock&page=2','category=xstocks-ecosystem&page=1','category=robinhood-chain-stocks-ecosystem&page=1']){try{const r=await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&${u}`);if(!r.ok)continue;for(const c of await r.json())if(!seen.has(c.id)){seen.add(c.id);all.push(c)}}catch(e){}}
   if(!all.length)return;const want=uniq(['SPY','QQQ','IWM',...scanSyms(),...S.positions.map(p=>p.sym)]),out={};
   for(const T of want){const t=T.toLowerCase().replace('.',''),keys=new Set([t,t+'x',t+'b',t+'c',t+'on','r'+t]),ref=S.q[T]?.last;
-    const m=all.filter(c=>keys.has(String(c.symbol).toLowerCase())&&c.current_price>0&&(!ref||Math.abs(c.current_price/ref-1)<0.25));if(!m.length)continue;
+    let m=all.filter(c=>keys.has(String(c.symbol).toLowerCase())&&c.current_price>0&&(c.total_volume||0)>=1000&&(!ref||Math.abs(c.current_price/ref-1)<0.25));
+    /* Ondo tokens accrue dividends into the price, so they read slightly high; use them only when nothing else trades */
+    const nonOndo=m.filter(c=>!/on$/i.test(c.symbol));if(nonOndo.length)m=nonOndo;if(!m.length)continue;
     const vol=m.reduce((a,c)=>a+(c.total_volume||0),0),px=vol>0?m.reduce((a,c)=>a+c.current_price*(c.total_volume||0),0)/vol:m[0].current_price;
     out[T]={px,vol,n:m.length,t:Date.parse(m[0].last_updated)||Date.now()}}
   S.tok=out;S.tokT=Date.now();if(S.mode==='live')computeOpps();render()}catch(e){}finally{tokBusy=false}}
@@ -320,6 +322,7 @@ function regime(){const spy=S.q.SPY||{},vix=S.q.VIX||{},chg=spy.chg||0,vc=vix.ch
   const t=trendOf('SPY');if(t){if(t.up){p++;why.push(['g','↑','5-day average above 20-day (uptrend)'])}else{p--;why.push(['r','↓','5-day average below 20-day (downtrend)'])}}
   const up=MAG7.filter(s=>(S.q[s]?.chg||0)>0).length,known=MAG7.filter(s=>S.q[s]).length;if(known){if(up>=5){p++;why.push(['g','↑',`${up} of 7 mega-caps rising`])}else if(up<=2){p--;why.push(['r','↓',`Only ${up} of 7 mega-caps rising`])}else why.push(['m','–',`${up} of 7 mega-caps rising — mixed`])}
   if(vc>4){p--;why.push(['r','↓',`Fear rising fast (VIX +${fmt(vc,1)}%)`])}else if(vc<-4){p++;why.push(['g','↑',`Fear fading (VIX ${fmt(vc,1)}%)`])}
+  {const tt=tokTell('SPY');if(tt&&!session().open){if(tt.gap>0.4){p++;why.push(['g','↑',`Overnight: S&P 500 tokens +${fmt(tt.gap,2)}% vs close`])}else if(tt.gap<-0.4){p--;why.push(['r','↓',`Overnight: S&P 500 tokens ${fmt(tt.gap,2)}% vs close`])}else why.push(['m','–',`Overnight: S&P 500 tokens ${tt.gap>=0?'+':''}${fmt(tt.gap,2)}% — quiet`])}}
   const vw=v<15?['g','Calm — options cheap']:v<20?['g','Normal']:v<28?['y','Nervous — pricier options']:['r','Panic — options overpriced'];why.push([vw[0],'●',`VIX ${fmt(v,1)}: ${vw[1]}`]);
   return{p,bias:p>=2?'call':p<=-2?'put':'none',why,v,vw,up}}
 function setupsFor(sym){const q=S.q[sym]||{},t=trendOf(sym),r=regime(),chg=q.chg||0,vc=S.q.VIX?.chg||0,out=[];let dir=0;const add=(d,txt)=>{dir+=d;out.push({d:Math.sign(d),t:txt})};
