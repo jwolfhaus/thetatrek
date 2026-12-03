@@ -206,7 +206,7 @@ const uniq=a=>[...new Set(a.filter(Boolean))];
 const CHEAP_SEED=['F','SNAP','NIO','AAL','MARA','GRAB','VALE','SOFI','NU','AGNC','CLF'];
 const CHEAP_CANDS=['F','SOFI','BAC','INTC','T','PFE','NIO','SNAP','RIVN','HOOD','AAL','CCL','PLTR','WBD','LCID','KVUE','VZ','CSCO','KO','GM','MARA','RIOT','SOUN','CLSK','OPEN','GRAB','JBLU','NU','ITUB','VALE','BBD','PLUG','XLF','SLV','KRE','EEM','FXI','GDX','TLT','IBIT','ARKK','RKLB','ACHR','LUMN','CMCSA','KMI','HPE','APLD','BITO','AGNC','CLF','RIG','BB','DAL','UAL','NKE','PYPL','WFC','C','OXY','KHC','PCG','WBA','HBAN','KEY','RF','AMCR','UPST','AFRM','DKNG','CHWY','PINS','LYFT','PATH','U','CVNA','JOBY','LUNR','IONQ','RGTI','QBTS','HIMS','TLRY','CGC','ET','EPD','BTG','KGC','AG','HL','CDE','TSLL','SOXL','TQQQ'];
 function cheapList(){try{const j=JSON.parse(localStorage.getItem('tt_cheap')||'null');if(j&&j.list&&j.list.length)return j.list}catch(e){}return CHEAP_SEED}
-function scanSyms(){return uniq([...S.cfg.watch,...(S.cfg.cheapScan&&S.mode==='live'?cheapList():[])])}
+function scanSyms(){const ch=S.cfg.cheapScan&&S.mode==='live'?cheapList():[];return uniq(S.cfg.maxSpend<150?[...ch,...S.cfg.watch]:[...S.cfg.watch,...ch])}
 let cheapBusy=false;
 async function discoverCheap(force){if(S.mode!=='live'||cheapBusy)return;try{const j=JSON.parse(localStorage.getItem('tt_cheap')||'null');if(!force&&j&&j.d===todayStr())return}catch(e){}
   cheapBusy=true;const C=S.cfg,budget=Math.max(C.maxSpend,10),found=[];
@@ -925,7 +925,7 @@ load();ivLoad();demoInit();computeOpps();if(!tourDone())S.sheet={kind:'tour',i:0
 setInterval(ivRecord,60000);
 S.cfg.watch.forEach((s,i)=>setTimeout(()=>ivrNow(s),1500+i*900));
 setInterval(()=>{if(S.mode==='demo')demoTick()},500);
-setInterval(liveLoop,1000);setInterval(liveScanStep,2500);
+setInterval(liveLoop,1000);setInterval(liveScanStep,1200);
 setInterval(computeOpps,2000);setInterval(watchPositions,1000);
 setInterval(render,1000);
 setInterval(updateSignals,S.mode==='demo'?5000:10000);
