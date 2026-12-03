@@ -8,6 +8,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ThetaTrek">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>ThetaTrek</title>
 <style>
 :root{--bg:#0e1014;--s1:#161920;--s2:#1e222a;--s3:#2a2f3a;--ln:rgba(255,255,255,.07);--t:#e8eaef;--m:#8a91a2;--a:#8aa4ff;--ab:rgba(138,164,255,.14);
@@ -292,7 +295,7 @@ async function liveScanStep(){if(S.mode!=='live'||scanBusy)return;scanBusy=true;
   try{if(!S.expsBy[sym])await liveExps(sym);else if(!S.hist[sym])await liveHist(sym);else if(!S.earn[sym])await liveEarn(sym);else{const ex=scanExps(S.expsBy[sym]);if(ex.length){const i=(S.scanJ[sym]||0)%ex.length;S.scanJ[sym]=i+1;await liveChain(sym,ex[i])}S.scanI++}}catch(e){S.scanI++}scanBusy=false}
 async function goLive(){S.wantLive=true;S.token=S.token.trim();if(!S.token){S.err='Paste your Tradier API token first.';render();return}
   S.base=S.env==='prod'?'https://api.tradier.com/v1':'https://sandbox.tradier.com/v1';S.mode='live';try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}S.q={};S.hist={};S.lh={};S.earn={};S.chains={};S.cidx=new Map();S.expsBy={};S.opps=[];S.spreads=[];S.scanI=0;S.err='Connecting…';save();render();
-  try{await liveQuotes();await Promise.all(['SPY',S.view.sym].map(liveHist));await liveExps(S.view.sym);S.view.exp=pickExp(S.expsBy[S.view.sym]);await liveChain(S.view.sym,S.view.exp);S._cT=Date.now();S.err='';startStream();setTimeout(()=>discoverCheap(),20000)}catch(e){S.err=netErr(e);if(S.mode==='live'&&!/HTTP 40[13]/.test(e.message||''))setTimeout(()=>{if(S.mode==='live')goLive()},15000)}render()}
+  try{await liveQuotes();await Promise.all(['SPY',S.view.sym].map(liveHist));await liveExps(S.view.sym);S.view.exp=pickExp(S.expsBy[S.view.sym]);await liveChain(S.view.sym,S.view.exp);S._cT=Date.now();S.err='';startStream();setTimeout(()=>discoverCheap(),20000);setTimeout(backfillSignals,45000)}catch(e){S.err=netErr(e);if(S.mode==='live'&&!/HTTP 40[13]/.test(e.message||''))setTimeout(()=>{if(S.mode==='live')goLive()},15000)}render()}
 function goDemo(){S.mode='demo';S.wantLive=false;setTimeout(save,0);if(S.ws){S.ws.onclose=null;S.ws.close();S.ws=null}S.err='';demoInit();computeOpps();render()}
 
 /* ============ ANALYSIS ============ */
@@ -661,6 +664,22 @@ function updateSignals(){let ch=false;for(const x of S.signals){if(x.done||x.dem
   if(x.best==null||v>x.best){x.best=v;ch=true}for(const k of[1,3,7])if(age>=k&&x.marks[k]==null){x.marks[k]=v;ch=true}if(age>=7||dteOf(x.exp)<=0.05){if(x.marks[7]==null)x.marks[7]=v;x.done=true;ch=true}}if(ch)save()}
 function sigRet(x,k){const legs=x.kind==='spread'?2:1,f=S.cfg.fee*legs,v=x.marks[k];if(v==null)return null;return((v-x.entry)*100-2*f)/(x.entry*100+f)}
 function sigHit(x){if(x.best==null)return false;const t=x.kind==='spread'?x.entry+(Math.abs(x.short-x.strike)-x.entry)*S.cfg.spreadTarget/100:x.entry*(1+S.cfg.target/100);return x.best>=t}
+/* Exact track record from Tradier's daily option history — works even for days the app was closed */
+let bfBusy=false;
+async function optDays(osym,from){const j=await api(`/markets/history?symbol=${osym}&interval=daily&start=${from}`);return arr(j.history&&j.history.day).filter(d=>d.date>from).map(d=>({date:d.date,h:+d.high,l:+d.low,c:+d.close}))}
+async function backfillSignals(){if(S.mode!=='live'||bfBusy)return;bfBusy=true;const C=S.cfg;let ch=false;
+  try{for(const x of S.signals){if(x.demo||x.bf===todayStr())continue;if(x.plan&&x.marks[7]!=null&&x.bfDone)continue;const from=new Date(x.t).toISOString().slice(0,10);if(from===todayStr())continue;
+    try{const a=await optDays(x.osym,from);let rows=a;if(x.kind==='spread'){const b=await optDays(x.osym2,from),bm=new Map(b.map(d=>[d.date,d]));rows=a.filter(d=>bm.has(d.date)).map(d=>{const w=Math.abs(x.short-x.strike),v=Math.max(0,Math.min(w,d.c-bm.get(d.date).c));return{date:d.date,h:v,l:v,c:v}})}
+      if(!rows.length){x.bf=todayStr();continue}
+      for(const k of[1,3,7])if(rows[k-1])x.marks[k]=rows[k-1].c;x.best=Math.max(x.best||0,...rows.map(d=>d.h));
+      const legs=x.kind==='spread'?2:1,tgt=x.kind==='spread'?x.entry+(Math.abs(x.short-x.strike)-x.entry)*C.spreadTarget/100:x.entry*(1+C.target/100),stp=x.entry*(1-C.stop/100);let ex=null;
+      for(let i=0;i<rows.length&&i<C.maxHold;i++){const d=rows[i];if(d.l<=stp){ex={v:stp,how:'stop',days:i+1};break}if(d.h>=tgt){ex={v:tgt,how:'target',days:i+1};break}}
+      if(!ex&&rows.length>=C.maxHold)ex={v:rows[C.maxHold-1].c,how:'time',days:C.maxHold};
+      if(!ex&&dteOf(x.exp)<=0){const l=rows[rows.length-1];ex={v:l.c,how:'expired',days:rows.length}}
+      if(ex){x.plan={...ex,ret:((ex.v-x.entry)*100-2*C.fee*legs)/(x.entry*100+C.fee*legs)};x.done=true}
+      if(x.marks[7]!=null&&x.plan)x.bfDone=true;x.bf=todayStr();ch=true}catch(e){}
+    await new Promise(r=>setTimeout(r,600))}}finally{bfBusy=false;if(ch){save();render()}}}
+function planStats(l){const r=l.filter(x=>x.plan),rets=r.map(x=>x.plan.ret);return{n:r.length,win:r.length?rets.filter(v=>v>0).length/r.length:null,avg:r.length?rets.reduce((a,b)=>a+b,0)/r.length:null}}
 function grpStats(l){const r=l.filter(x=>x.marks[3]!=null),rets=r.map(x=>sigRet(x,3));return{n:r.length,win:r.length?rets.filter(v=>v>0).length/r.length:null,avg:r.length?rets.reduce((a,b)=>a+b,0)/r.length:null,hit:l.filter(x=>x.marks[1]!=null).length?l.filter(x=>x.marks[1]!=null&&sigHit(x)).length/l.filter(x=>x.marks[1]!=null).length:null}}
 
 /* ============ POSITIONS ============ */
@@ -795,9 +814,9 @@ function vResults(){const L=S.signals.filter(x=>x.demo===(S.mode==='demo')),d3=L
   const rows=[['All signals',L],['Spreads',L.filter(x=>x.kind==='spread')],['Single options',L.filter(x=>x.kind==='single')],['Score 90+',L.filter(x=>x.score>=90)],[`Score ${S.cfg.alertScore}–89`,L.filter(x=>x.score<90)],['Calls',L.filter(x=>x.type==='call')],['Puts',L.filter(x=>x.type==='put')],['Fit budget',L.filter(x=>x.fits)]];
   const pc=v=>v==null?'—':fmt(v*100,0)+'%',pr=v=>v==null?'—':(v>=0?'+':'−')+fmt(Math.abs(v)*100,0)+'%';
   return`<div class="card"><div class="ttl">Do the scores actually make money?</div><div class="muted sm" style="margin-top:4px">Every buy-grade signal (score ${S.cfg.alertScore}+, with the trend) is logged at the price you'd have paid, then re-priced after 1, 3 and 7 days — after fees. This is how you find out which signals to trust.${S.mode==='demo'?' <b>Demo: 1 minute = 1 day.</b>':' Keep the app open during market hours so it can re-price.'}</div></div>
-  <div class="stats">${stat('Signals logged',L.length,`${L.filter(x=>x.done).length} finished`,null)}${stat('With 3-day result',d3.length,d3.length<20?'need 20+ to trust':'enough to judge',d3.length>=20)}${stat('Win rate (3 days)',pc(all.win),'sold at that point',all.win==null?null:all.win>=0.5)}${stat('Avg return (3 days)',pr(all.avg),'per trade, after fees',all.avg==null?null:all.avg>=0)}</div>
-  <div class="card" style="margin-top:12px"><table class="tbl"><tbody><tr class="muted xs"><td>Group</td><td>n</td><td>Win</td><td>Avg</td><td>Hit target</td></tr>${rows.map(([n,l])=>{const g=grpStats(l);return`<tr><td>${n}</td><td>${g.n}</td><td class="${g.win==null?'':g.win>=0.5?'pos':'neg'}">${pc(g.win)}</td><td class="${g.avg==null?'':g.avg>=0?'pos':'neg'}">${pr(g.avg)}</td><td>${pc(g.hit)}</td></tr>`}).join('')}</tbody></table>
-  <div class="muted xs" style="margin-top:8px">Win/Avg = sold after 3 days. Hit target = reached your take-profit at some point — shows what disciplined exits would have caught.</div></div>
+  <div class="stats">${stat('Signals logged',L.length,`${L.filter(x=>x.done).length} finished`,null)}${stat('With 3-day result',d3.length,d3.length<20?'need 20+ to trust':'enough to judge',d3.length>=20)}${stat('Win rate (3 days)',pc(all.win),'sold at that point',all.win==null?null:all.win>=0.5)}${stat('Avg return (3 days)',pr(all.avg),'per trade, after fees',all.avg==null?null:all.avg>=0)}${(()=>{const p=planStats(L);return stat('Win rate (your rules)',pc(p.win),`${p.n} trades · stop ${S.cfg.stop}% / target ${S.cfg.target}%`,p.win==null?null:p.win>=0.5)+stat('Avg return (your rules)',pr(p.avg),'per trade, after fees',p.avg==null?null:p.avg>=0)})()}</div>
+  <div class="card" style="margin-top:12px"><table class="tbl"><tbody><tr class="muted xs"><td>Group</td><td>n</td><td>Win</td><td>Avg</td><td>Hit target</td><td>Rules avg</td></tr>${rows.map(([n,l])=>{const g=grpStats(l),q=planStats(l);return`<tr><td>${n}</td><td>${g.n}</td><td class="${g.win==null?'':g.win>=0.5?'pos':'neg'}">${pc(g.win)}</td><td class="${g.avg==null?'':g.avg>=0?'pos':'neg'}">${pr(g.avg)}</td><td>${pc(g.hit)}</td><td class="${q.avg==null?'':q.avg>=0?'pos':'neg'}">${pr(q.avg)}</td></tr>`}).join('')}</tbody></table>
+  <div class="muted xs" style="margin-top:8px">Win/Avg = sold after 3 days. Hit target = reached your take-profit at some point. Rules avg = what you'd have made selling exactly at your stop, target or time limit. Live results are rebuilt from Tradier's daily option prices, so days the app was closed still count.</div></div>
   <div class="sec-h"><h2>Recent signals</h2></div><div class="card list">${L.slice(0,12).map(x=>`<div class="row-item" data-k="s${x.id}"><span class="side ${x.type}">${x.type.toUpperCase()}</span><div class="ri-main"><div class="ttl">${x.sym} ${x.strike}${x.short?'/'+x.short:''}${x.kind==='spread'?' <span class="muted sm">spread</span>':''}</div><div class="muted xs">Score ${x.score} · in at ${usd(x.entry)} · ${[1,3,7].map(k=>`${k}d ${pr(sigRet(x,k))}`).join(' · ')}</div></div>${x.done?'<span class="pill t-m">done</span>':'<span class="pill t-a">tracking</span>'}</div>`).join('')||'<div class="empty sm">No signals yet. They appear the moment something scores buy-grade.</div>'}</div>
   <button class="btn sec block" onclick="if(confirmTwice('sig')){S.signals=S.signals.filter(x=>x.demo!==(S.mode==='demo'));save();render()}">${S._confirm==='sig'?'Tap again to reset results':'Reset results'}</button>`}
 function confirmTwice(k){if(S._confirm===k){S._confirm=null;return true}S._confirm=k;setTimeout(()=>{if(S._confirm===k){S._confirm=null;render()}},4000);render();return false}
@@ -895,7 +914,8 @@ const ENC=[
 ['Sectors & rotation',[['Sector ETFs (XLK XLF XLE XLV XLY XLP XLI XLU XLB XLRE XLC)','Where money is rotating.'],['XLY/XLP ratio','Risk-on vs risk-off.'],['IWM vs SPY','Small vs large caps.'],['Growth vs value','Rates-driven rotation.'],['Relative strength vs SPY','Leaders vs laggards.']]],
 ['Bloomberg Terminal functions',[['WEI','World equity indices.'],['TOP / CN','Top news / company news.'],['ECO','Economic calendar.'],['WIRP','Implied Fed rate probabilities.'],['OMON','Option monitor (live chains).'],['OVME','Option valuation & scenario.'],['OVDV','Implied vol surface.'],['BTMM','Treasury & money markets.'],['MOST','Most active securities.'],['EE / ERN','Earnings estimates & history.'],['ANR','Analyst recommendations.'],['GP / GIP','Historical and intraday charts.'],['DES / FA','Company description & financials.'],['BI','Bloomberg Intelligence research.'],['IB','Instant Bloomberg chat — where desks talk.']]]];
 function vGuide(){const f=S.gq.toLowerCase();const n=ENC.reduce((a,c)=>a+c[1].length,0);
-  return`<div class="card"><input value="${S.gq}" placeholder="Search ${n} indicators — gamma, VIX, dark pool…" oninput="S.gq=this.value;render()"></div><div class="card" style="padding:4px 16px">${ENC.map(([cat,items])=>{const it=items.filter(([a,b])=>!f||(a+b+cat).toLowerCase().includes(f));if(!it.length)return'';
+  const inst=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  return`${inst?'':`<div class="card"><div class="ttl">📲 Put ThetaTrek on your home screen</div><div class="muted sm" style="margin-top:4px"><b>iPhone:</b> open this page in Safari → Share button → <b>Add to Home Screen</b>.<br><b>Android:</b> Chrome menu ⋮ → <b>Install app</b>.<br>It opens full-screen like a real app. Paste your Tradier key once on each device.</div></div>`}<div class="card"><input value="${S.gq}" placeholder="Search ${n} indicators — gamma, VIX, dark pool…" oninput="S.gq=this.value;render()"></div><div class="card" style="padding:4px 16px">${ENC.map(([cat,items])=>{const it=items.filter(([a,b])=>!f||(a+b+cat).toLowerCase().includes(f));if(!it.length)return'';
   return`<details class="gd" data-k="g${cat}${f?'f':''}" ${f?'open':''}><summary><span>${cat}</span><span class="muted sm">${it.length}</span></summary><dl>${it.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></details>`}).join('')}</div>`}
 
 /* ============ ACTIONS ============ */
@@ -939,7 +959,7 @@ function confirmClose(){const p=S.positions.find(x=>x.id===S.sheet.id),ex=parseF
 function delPos(id){S.positions=S.positions.filter(x=>x.id!==id);save();S.sheet=null;render()}
 
 /* ============ BOOT ============ */
-load();ivLoad();demoInit();computeOpps();if(!tourDone())S.sheet={kind:'tour',i:0};render();if(S.token&&S.wantLive)goLive();setTimeout(fetchTok,8000);setInterval(()=>{if(S.mode==='live'&&!document.hidden)fetchTok()},90000);addEventListener('online',()=>{if(S.mode==='live')goLive()});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.mode==='live'&&(!S.ws||Date.now()-S.lastTick>60000))startStream()});
+load();ivLoad();demoInit();computeOpps();if(!tourDone())S.sheet={kind:'tour',i:0};render();if(S.token&&S.wantLive)goLive();setTimeout(fetchTok,8000);setInterval(backfillSignals,30*60e3);if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});setInterval(()=>{if(S.mode==='live'&&!document.hidden)fetchTok()},90000);addEventListener('online',()=>{if(S.mode==='live')goLive()});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.mode==='live'&&(!S.ws||Date.now()-S.lastTick>60000))startStream()});
 setInterval(ivRecord,60000);
 S.cfg.watch.forEach((s,i)=>setTimeout(()=>ivrNow(s),1500+i*900));
 setInterval(()=>{if(S.mode==='demo')demoTick()},500);
