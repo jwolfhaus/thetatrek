@@ -174,7 +174,7 @@ input.rng::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:
 const MAG7=['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA'];
 const DEMO_BASE={SPY:680,QQQ:610,IWM:245,VIX:16.5,AAPL:270,MSFT:520,NVDA:190,AMZN:230,GOOGL:280,META:700,TSLA:420};
 const RF=0.04;
-const DEF={acct:100,maxSpend:50,stop:40,target:60,fee:0.35,spreadTarget:50,blockEarnings:true,paperDefault:true,canSpread:false,dayLoss:20,lossStreak:2,cooldownH:24,maxHold:7,dMin:0.35,dMax:0.60,dteMin:14,dteMax:60,maxSpr:10,minOI:250,alertScore:80,theme:'dark',
+const DEF={acct:100,maxSpend:50,stop:40,target:60,fee:0.35,spreadTarget:50,blockEarnings:true,paperDefault:true,canSpread:false,cheapScan:true,dayLoss:20,lossStreak:2,cooldownH:24,maxHold:7,dMin:0.35,dMax:0.60,dteMin:14,dteMax:60,maxSpr:10,minOI:250,alertScore:80,theme:'dark',
   watch:['SPY','QQQ','IWM','AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA']};
 const S={mode:'demo',token:'',env:'prod',base:'',cfg:JSON.parse(JSON.stringify(DEF)),q:{},hist:{},expsBy:{},chains:{},cidx:new Map(),positions:[],
   tab:'home',scanSeg:'opps',bt:{sym:'SPY',period:'1y',dir:'trend',dte:30,delta:0.45,ivPrem:10,spr:3,res:null,running:false},plan:{sym:null,target:null,date:null,rank:'value',afford:false},ivlog:{},_pp:{},_pf:{},oppKind:'single',tradeSeg:'open',earn:{},events:[],closed:[],signals:[],spreads:[],scanFilter:'all',moreSeg:'rules',view:{sym:'SPY',exp:null,afford:false},sheet:null,openPos:null,editWatch:false,gq:'',
@@ -202,6 +202,20 @@ const DSC=new Map(),DSF=new Intl.DateTimeFormat('en-US',{month:'short',day:'nume
 const cap=t=>t==='call'?'Call':'Put';
 const arr=x=>x==null?[]:Array.isArray(x)?x:[x];
 const uniq=a=>[...new Set(a.filter(Boolean))];
+/* Small-account universe: stocks whose options can fit a ~$50 budget. Seeded from a real Tradier scan (Dec 2026), refreshed daily in live mode. */
+const CHEAP_SEED=['F','SNAP','NIO','AAL','MARA','GRAB','VALE','SOFI','NU','AGNC','CLF'];
+const CHEAP_CANDS=['F','SOFI','BAC','INTC','T','PFE','NIO','SNAP','RIVN','HOOD','AAL','CCL','PLTR','WBD','LCID','KVUE','VZ','CSCO','KO','GM','MARA','RIOT','SOUN','CLSK','OPEN','GRAB','JBLU','NU','ITUB','VALE','BBD','PLUG','XLF','SLV','KRE','EEM','FXI','GDX','TLT','IBIT','ARKK','RKLB','ACHR','LUMN','CMCSA','KMI','HPE','APLD','BITO','AGNC','CLF','RIG','BB','DAL','UAL','NKE','PYPL','WFC','C','OXY','KHC','PCG','WBA','HBAN','KEY','RF','AMCR','UPST','AFRM','DKNG','CHWY','PINS','LYFT','PATH','U','CVNA','JOBY','LUNR','IONQ','RGTI','QBTS','HIMS','TLRY','CGC','ET','EPD','BTG','KGC','AG','HL','CDE','TSLL','SOXL','TQQQ'];
+function cheapList(){try{const j=JSON.parse(localStorage.getItem('tt_cheap')||'null');if(j&&j.list&&j.list.length)return j.list}catch(e){}return CHEAP_SEED}
+function scanSyms(){return uniq([...S.cfg.watch,...(S.cfg.cheapScan&&S.mode==='live'?cheapList():[])])}
+let cheapBusy=false;
+async function discoverCheap(force){if(S.mode!=='live'||cheapBusy)return;try{const j=JSON.parse(localStorage.getItem('tt_cheap')||'null');if(!force&&j&&j.d===todayStr())return}catch(e){}
+  cheapBusy=true;const C=S.cfg,budget=Math.max(C.maxSpend,10),found=[];
+  try{const q=await api('/markets/quotes?symbols='+CHEAP_CANDS.join(','));const ok=arr(q.quotes&&q.quotes.quote).filter(x=>x&&x.last>=1.5&&x.last<=60&&(x.average_volume||0)>=2e6).map(x=>x.symbol);
+    for(const sym of ok){if(S.mode!=='live')break;try{const ex=arr((await api('/markets/options/expirations?symbol='+sym)).expirations?.date).filter(d=>{const t=dteOf(d);return t>=C.dteMin&&t<=C.dteMax});if(!ex.length)continue;
+      const ch=await api(`/markets/options/chains?symbol=${sym}&expiration=${ex[0]}&greeks=true`);const n=arr(ch.options&&ch.options.option).filter(o=>{const m=(o.ask+o.bid)/2,d=Math.abs(o.greeks?.delta||0);return o.bid>0&&o.ask>0&&d>=C.dMin&&d<=Math.max(C.dMax,0.65)&&o.ask*100+C.fee<=budget&&((o.ask-o.bid)/m*100<=C.maxSpr*1.5||o.ask-o.bid<=0.03)&&(o.open_interest||0)>=C.minOI}).length;
+      if(n)found.push({sym,n})}catch(e){}await new Promise(r=>setTimeout(r,700))}
+    if(found.length){const list=found.sort((a,b)=>b.n-a.n).slice(0,15).map(x=>x.sym);localStorage.setItem('tt_cheap',JSON.stringify({d:todayStr(),list,budget}));S.toast={t:`Found ${list.length} stocks with options under ${usd(budget)}`,c:'g'};setTimeout(()=>{S.toast=null;render()},4000)}
+  }catch(e){}cheapBusy=false;render()}
 
 /* ============ CHAINS ============ */
 function setChain(sym,exp,list){S.chains[sym+'|'+exp]={sym,exp,list,t:Date.now()};list.forEach(o=>S.cidx.set(o.sym,{o,sym,exp}));if(S.mode==='live')recordSnap(sym,exp,list)}
@@ -235,7 +249,7 @@ function demoTick(){Object.keys(S.q).forEach(s=>{const q=S.q[s];if(!q||q.dr===un
 
 /* ============ LIVE FEED (Tradier) ============ */
 async function api(path,opt={},beta){const r=await fetch((beta?S.base.replace(/\/v1$/,'/beta'):S.base)+path,{...opt,headers:{Authorization:'Bearer '+S.token,Accept:'application/json'}});if(!r.ok)throw new Error('HTTP '+r.status+' on '+path.split('?')[0]);return r.json()}
-function baseSyms(){return uniq(['VIX',...S.cfg.watch,S.view.sym,...S.positions.flatMap(p=>[p.sym,p.osym,p.osym2]),...S.signals.filter(x=>!x.done&&!x.demo).slice(0,30).flatMap(x=>[x.osym,x.osym2])])}
+function baseSyms(){return uniq(['VIX',...scanSyms(),S.view.sym,...S.positions.flatMap(p=>[p.sym,p.osym,p.osym2]),...S.signals.filter(x=>!x.done&&!x.demo).slice(0,30).flatMap(x=>[x.osym,x.osym2])])}
 async function liveEarn(sym){S.earn[sym]=[];if(['SPY','QQQ','IWM','DIA','VIX'].includes(sym))return;try{const j=await api('/markets/fundamentals/calendars?symbols='+sym,{},true),out=[];(function walk(x){if(!x||typeof x!=='object')return;if(Array.isArray(x))return x.forEach(walk);const ev=String(x.event||'')+' '+String(x.event_type||''),d=x.begin_date_time||x.begin_date||x.date;if(/earn/i.test(ev)&&d)out.push(String(d).slice(0,10));Object.values(x).forEach(walk)})(j);S.earn[sym]=uniq(out).filter(d=>d>=todayStr())}catch(e){}}
 async function liveQuotes(){const j=await api('/markets/quotes?symbols='+baseSyms().join(','));arr(j.quotes&&j.quotes.quote).forEach(x=>{const o=S.q[x.symbol]||(S.q[x.symbol]={});
   Object.assign(o,{last:x.last??x.close??o.last,prev:x.prevclose,vol:x.volume,avgVol:x.average_volume,bid:x.bid,ask:x.ask});o.chg=x.change_percentage!=null?+x.change_percentage:(o.prev?(o.last/o.prev-1)*100:0)});if(!S.ws)S.lastTick=Date.now()}
@@ -257,11 +271,11 @@ let busy=false;
 async function liveLoop(){if(S.mode!=='live'||busy)return;busy=true;try{if(Date.now()-S._qT>(S.ws?4000:2000)){await liveQuotes();S._qT=Date.now()}
   if(S.view.exp&&Date.now()-S._cT>3000){await liveChain(S.view.sym,S.view.exp);S._cT=Date.now();resub()}if(S.err.startsWith('HTTP'))S.err=''}catch(e){S.err=netErr(e)}busy=false}
 let scanBusy=false;
-async function liveScanStep(){if(S.mode!=='live'||scanBusy)return;scanBusy=true;const U=S.cfg.watch,sym=U[S.scanI%U.length];
+async function liveScanStep(){if(S.mode!=='live'||scanBusy)return;scanBusy=true;const U=scanSyms(),sym=U[S.scanI%U.length];
   try{if(!S.expsBy[sym])await liveExps(sym);else if(!S.hist[sym])await liveHist(sym);else if(!S.earn[sym])await liveEarn(sym);else{const ex=scanExps(S.expsBy[sym]);if(ex.length){const i=(S.scanJ[sym]||0)%ex.length;S.scanJ[sym]=i+1;await liveChain(sym,ex[i])}S.scanI++}}catch(e){S.scanI++}scanBusy=false}
 async function goLive(){S.wantLive=true;S.token=S.token.trim();if(!S.token){S.err='Paste your Tradier API token first.';render();return}
   S.base=S.env==='prod'?'https://api.tradier.com/v1':'https://sandbox.tradier.com/v1';S.mode='live';try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}S.q={};S.hist={};S.lh={};S.earn={};S.chains={};S.cidx=new Map();S.expsBy={};S.opps=[];S.spreads=[];S.scanI=0;S.err='Connecting…';save();render();
-  try{await liveQuotes();await Promise.all(['SPY',S.view.sym].map(liveHist));await liveExps(S.view.sym);S.view.exp=pickExp(S.expsBy[S.view.sym]);await liveChain(S.view.sym,S.view.exp);S._cT=Date.now();S.err='';startStream()}catch(e){S.err=netErr(e);if(S.mode==='live'&&!/HTTP 40[13]/.test(e.message||''))setTimeout(()=>{if(S.mode==='live')goLive()},15000)}render()}
+  try{await liveQuotes();await Promise.all(['SPY',S.view.sym].map(liveHist));await liveExps(S.view.sym);S.view.exp=pickExp(S.expsBy[S.view.sym]);await liveChain(S.view.sym,S.view.exp);S._cT=Date.now();S.err='';startStream();setTimeout(()=>discoverCheap(),20000)}catch(e){S.err=netErr(e);if(S.mode==='live'&&!/HTTP 40[13]/.test(e.message||''))setTimeout(()=>{if(S.mode==='live')goLive()},15000)}render()}
 function goDemo(){S.mode='demo';S.wantLive=false;setTimeout(save,0);if(S.ws){S.ws.onclose=null;S.ws.close();S.ws=null}S.err='';demoInit();computeOpps();render()}
 
 /* ============ ANALYSIS ============ */
@@ -270,7 +284,7 @@ function ctxFor(sym,bias){return{S0:S.q[sym]?.last,hv:hvOf(sym),bias:bias||'none
 function score(o,c,free){const C=S.cfg,ck=[];let pts=0,max=0;const add=(name,w,st,msg)=>{max+=w;pts+=st==='g'?w:st==='y'?w*.45:0;ck.push({name,st,msg})};
   const cost=o.ask*100+C.fee,spr=o.mid>0?(o.ask-o.bid)/o.mid*100:100,ad=Math.abs(o.delta),decay=o.mid>0?Math.abs(o.theta)/o.mid:1;
   if(!free)add('Fits your budget',15,cost<=C.maxSpend?'g':'r',`Costs ${usd(cost)}. Your limit is ${usd(C.maxSpend)} per trade.`);
-  add('Fair price',12,spr<=C.maxSpr/2?'g':spr<=C.maxSpr?'y':'r',`Buy/sell gap is ${fmt(spr,1)}%. Your limit is ${C.maxSpr}%.`);
+  const gapC=Math.round((o.ask-o.bid)*100);add('Fair price',12,spr<=C.maxSpr/2||gapC<=3?'g':spr<=C.maxSpr||gapC<=5?'y':'r',`Buy/sell gap is ${fmt(spr,1)}% (${gapC}¢). Your limit is ${C.maxSpr}%; a gap of 3¢ or less always counts as fair.`);
   add('Easy to sell later',8,o.oi>=C.minOI*4?'g':o.oi>=C.minOI?'y':'r',`${(o.oi||0).toLocaleString()} contracts open (want ${C.minOI}+).`);
   add('Delta sweet spot',15,ad>=C.dMin&&ad<=C.dMax?'g':ad>=C.dMin-0.1&&ad<=C.dMax+0.1?'y':'r',`Delta ${fmt(ad)} — moves ~$${fmt(ad*100,0)} per $1 stock move. Target ${C.dMin}–${C.dMax}.`);
   add('Enough time',12,o.dte>=C.dteMin&&o.dte<=C.dteMax?'g':o.dte>=7?'y':'r',`${fmt(o.dte,0)} days left. Target ${C.dteMin}–${C.dteMax}.`);
@@ -356,14 +370,14 @@ const sortOps=l=>l.sort((a,b)=>TORD[a.tier]-TORD[b.tier]||b.rank-a.rank);
 function allOpps(){return sortOps([...S.spreads,...S.opps])}
 function evGate(op){if(op.tier==='meh')return op;op.ev=evFor(op,500);if(op.ev.ev>0)op.tags.unshift('Positive EV');else{op.tags.unshift('Negative EV');if(op.tier==='buy'||op.tier==='rich')op.tier='watch'}return op}
 function computeOpps(){const C=S.cfg,singles=[],spreads=[];
-  for(const sym of C.watch){const S0=S.q[sym]?.last;if(!S0)continue;const st=setupsFor(sym),hv=hvOf(sym),chains=Object.values(S.chains).filter(x=>x.sym===sym);
+  for(const sym of scanSyms()){const S0=S.q[sym]?.last;if(!S0)continue;const st=setupsFor(sym),hv=hvOf(sym),chains=Object.values(S.chains).filter(x=>x.sym===sym);
     for(const side of['call','put']){const dirS=st.dir*(side==='call'?1:-1),bias=dirS>0?side:dirS<0?(side==='call'?'put':'call'):'none',c={S0,hv,bias,vix:S.q.VIX?.last};
       const baseTags=st.list.filter(x=>x.d===(side==='call'?1:-1)).map(x=>x.t),ivr=(IVR[sym]||{}).r;if(ivr&&ivr.rank<25)baseTags.unshift('IV rank low');if(ivr&&ivr.rank>75)baseTags.unshift('IV rank high');
       const tierOf=(sc,fits)=>{const strong=sc>=C.alertScore;return strong&&fits&&dirS>=1?'buy':strong&&dirS>=1?'rich':sc>=C.alertScore-12&&dirS>=0?'watch':'meh'};
       const evTag=exp=>{const e=eventCheck(sym,exp,false),er=e.ev.find(x=>x.kind==='earn');if(er)return['Earnings '+dShort(er.date)];const m=e.ev.find(x=>x.kind==='macro'&&daysTo(x.date)<=2);return m?[m.label+' soon']:[]};
       let b=null;
       for(const ch of chains)for(const o0 of ch.list){if(o0.type!==side||!(o0.ask>0)||Math.abs(o0.strike/S0-1)>0.12)continue;const o=enrich(o0,sym,ch.exp),ad=Math.abs(o.delta);if(ad<0.2||ad>0.8)continue;
-        const s=score(o,c,true),fits=s.cost<=C.maxSpend,rank=s.score*0.75+Math.max(-50,Math.min(100,dirS*34))*0.25+(fits?6:0);if(!b||rank>b.rank)b={sym,exp:ch.exp,o,s,fits,rank}}
+        const s=score(o,c,true),fits=s.cost<=C.maxSpend,rank=s.score*0.75+Math.max(-50,Math.min(100,dirS*34))*0.25+(fits?30:0);if(!b||rank>b.rank)b={sym,exp:ch.exp,o,s,fits,rank}}
       if(b){const tags=[...baseTags];if(hv&&b.o.iv/hv<0.95)tags.unshift('Options on sale');if(dirS<0)tags.unshift('Against trend');if(b.o.vol>=Math.max(200,b.o.oi))tags.push('Unusual volume');tags.push(...evTag(b.exp));singles.push(evGate({kind:'single',...b,side,dirS,tags,tier:tierOf(b.s.score,b.fits),key:b.o.sym}))}
       let q=null;
       for(const ch of chains)for(const sp of spreadsFor(sym,ch.exp,ch.list,side)){const s=scoreSpread(sp,c,true),fits=sp.cost<=C.maxSpend,rank=s.score*0.75+Math.max(-50,Math.min(100,dirS*34))*0.25+(fits?15:0);if(!q||rank>q.rank)q={sym,exp:ch.exp,sp,s,fits,rank}}
@@ -706,7 +720,7 @@ function vOpps(){const f=S.scanFilter,kind=S.oppKind,src=kind==='spread'?S.sprea
   <div class="seg" style="margin-bottom:10px"><button class="${kind==='spread'?'on':''}" onclick="S.oppKind='spread';render()">Spreads <span class="muted xs">(${S.spreads.filter(o=>o.fits&&o.tier!=='meh').length} fit)</span></button><button class="${kind==='single'?'on':''}" onclick="S.oppKind='single';render()">Single options <span class="muted xs">(${S.opps.filter(o=>o.fits&&o.tier!=='meh').length} fit)</span></button></div>
   ${kind==='spread'?`<div class="muted xs" style="margin:0 4px 10px">${S.cfg.canSpread?'Buy one option, sell a cheaper one further out. Costs less, max loss is fixed, less time decay.':'<b>Learning view.</b> Spreads need options Level 3 — at Tradier that means a margin account ($2,000+). No buy alerts for spreads until you switch on “I can trade spreads” in Settings.'}</div>`:''}
   <div class="chips">${[['all','All'],['call',`Calls (${cnt(src,'call')})`],['put',`Puts (${cnt(src,'put')})`],['fits','Fits budget']].map(([v,t])=>`<button class="chip ${f===v?'on':''}" onclick="S.scanFilter='${v}';render()">${t}</button>`).join('')}</div>
-  <div class="muted xs" style="margin:10px 4px">Scanning ${S.cfg.watch.length} tickers · calls and puts · ${Object.keys(S.chains).length} expirations · updated ${age}s ago</div>
+  <div class="muted xs" style="margin:10px 4px">Scanning ${scanSyms().length} tickers${S.cfg.cheapScan&&S.mode==='live'?` (incl. ${cheapList().length} small-account picks)`:''} · calls and puts · ${Object.keys(S.chains).length} expirations · updated ${age}s ago</div>
   ${l.length?l.map(oppCard).join(''):`<div class="card empty">Nothing here yet. Option buyers win on clear moves — this fills up when a stock starts trending.</div>`}`}
 function limitBox(bid,ask,spread,L,H){const lb=spread?{lim:Math.max(0.01,Math.round(((L.bid+L.ask)/2-(H.bid+H.ask)/2)*100)/100),max:0}:limitBuy(bid,ask);if(spread)lb.max=Math.max(lb.lim,Math.min(+(L.ask-H.bid).toFixed(2),Math.ceil((lb.lim+((L.ask-H.bid)-lb.lim)*0.5)*100)/100));
   return`<div class="note t-a" style="margin-top:14px">${spread?`Enter as <b>one spread order</b>: buy ${L.strike}, sell ${H.strike}, <b>limit debit ${usd(lb.lim)}</b>.`:`Place a <b>limit order at ${usd(lb.lim)}</b>.`} Not filled in 1–2 minutes? Raise a cent at a time — never above <b>${usd(lb.max)}</b>. Never use a market order.</div>`}
@@ -779,7 +793,7 @@ function vRules(){const C=S.cfg,risk=C.maxSpend*C.stop/100;
   return`<div class="sec-h" style="margin-top:4px"><h2>Your money</h2></div><div class="card" style="padding:4px 16px">${field('Account size','acct','$')}${field('Max spend per trade','maxSpend','$')}${field('Stop loss','stop','%','Sell if it drops this much')}${field('Take profit (single)','target','%','Sell when it gains this much')}${field('Take profit (spread)','spreadTarget','%','% of the max possible profit')}${field('Fee per contract','fee','$','Per side — check your broker (0 if free)')}${swRow('I can trade spreads','Options Level 3 + margin account ($2,000+ at Tradier)',C.canSpread,"S.cfg.canSpread=!S.cfg.canSpread;save();computeOpps();render()")}${swRow('New trades start as paper','Practice first; switch off per trade',C.paperDefault,"S.cfg.paperDefault=!S.cfg.paperDefault;save();render()")}</div>
   <div class="card note t-${risk/C.acct<=0.2?'g':'y'}" style="margin-top:0">Real risk per trade: <b>${usd(risk)}</b> (${fmt(risk/C.acct*100,0)}% of your account) if you obey your stop.</div>
   <div class="sec-h"><h2>Discipline guard</h2></div><div class="card" style="padding:4px 16px">${field('Daily loss limit','dayLoss','$','Stop real trading for the day after losing this much')}${field('Losses in a row','lossStreak','','Then cool off — stops revenge trading')}${field('Cooldown length','cooldownH','h')}${field('Max hold','maxHold','d','Trading days before a time exit — used for the odds')}</div>
-  <div class="sec-h"><h2>What counts as good value</h2></div><div class="card" style="padding:4px 16px">${field('Delta from','dMin','','How much it moves with the stock')}${field('Delta to','dMax','')}${field('Days left from','dteMin','d')}${field('Days left to','dteMax','d')}${field('Max buy/sell gap','maxSpr','%')}${field('Min open interest','minOI','')}${field('Alert at score','alertScore','')}${swRow('Block buys before earnings','Single options spanning an earnings date can\'t reach buy zone',C.blockEarnings,"S.cfg.blockEarnings=!S.cfg.blockEarnings;save();computeOpps();render()")}</div>
+  <div class="sec-h"><h2>What counts as good value</h2></div><div class="card" style="padding:4px 16px">${field('Delta from','dMin','','How much it moves with the stock')}${field('Delta to','dMax','')}${field('Days left from','dteMin','d')}${field('Days left to','dteMax','d')}${field('Max buy/sell gap','maxSpr','%')}${field('Min open interest','minOI','')}${field('Alert at score','alertScore','')}${swRow('Block buys before earnings','Single options spanning an earnings date can\'t reach buy zone',C.blockEarnings,"S.cfg.blockEarnings=!S.cfg.blockEarnings;save();computeOpps();render()")}${swRow('Find stocks I can afford','Also scans cheaper stocks whose options fit your budget (live mode, refreshed daily)'+(C.cheapScan?' · now: '+cheapList().join(', '):''),C.cheapScan,"S.cfg.cheapScan=!S.cfg.cheapScan;save();if(S.cfg.cheapScan)discoverCheap(true);computeOpps();render()")}</div>
   <div class="btns"><button class="btn sec" onclick="resetCfg()">Reset to defaults</button></div>`}
 
 const VT={sell:['r','SELL NOW'],take:['g','TAKE PROFIT'],warn:['y','WATCH'],hold:['a','HOLD']};
