@@ -179,8 +179,8 @@ const DEF={acct:100,maxSpend:50,stop:40,target:60,fee:0.35,spreadTarget:50,block
 const S={mode:'demo',token:'',env:'prod',base:'',cfg:JSON.parse(JSON.stringify(DEF)),q:{},hist:{},expsBy:{},chains:{},cidx:new Map(),positions:[],
   tab:'home',scanSeg:'opps',bt:{sym:'SPY',period:'1y',dir:'trend',dte:30,delta:0.45,ivPrem:10,spr:3,res:null,running:false},plan:{sym:null,target:null,date:null,rank:'value',afford:false},ivlog:{},_pp:{},_pf:{},oppKind:'single',tradeSeg:'open',earn:{},events:[],closed:[],signals:[],spreads:[],scanFilter:'all',moreSeg:'rules',view:{sym:'SPY',exp:null,afford:false},sheet:null,openPos:null,editWatch:false,gq:'',
   opps:[],oppsT:0,alerts:false,seen:{},booted:false,toast:null,err:'',lastTick:0,lag:null,ws:null,sid:null,scanI:0,scanJ:{},_qT:0,_cT:0,drift:0};
-function load(){try{const j=JSON.parse(localStorage.getItem('odesk')||'{}');if(j.cfg)S.cfg={...S.cfg,...j.cfg};if(j.positions)S.positions=j.positions;if(j.token)S.token=j.token;if(j.env)S.env=j.env;if(j.events)S.events=j.events;if(j.closed)S.closed=j.closed;if(j.signals)S.signals=j.signals}catch(e){}}
-function save(){try{localStorage.setItem('odesk',JSON.stringify({cfg:S.cfg,positions:S.positions,token:S.token,env:S.env,events:S.events,closed:S.closed,signals:S.signals}))}catch(e){}}
+function load(){try{const j=JSON.parse(localStorage.getItem('odesk')||'{}');if(j.cfg)S.cfg={...S.cfg,...j.cfg};if(j.positions)S.positions=j.positions;if(j.token)S.token=j.token;if(j.env)S.env=j.env;if(j.events)S.events=j.events;if(j.closed)S.closed=j.closed;if(j.signals)S.signals=j.signals;S.wantLive=!!j.live}catch(e){}}
+function save(){try{localStorage.setItem('odesk',JSON.stringify({cfg:S.cfg,positions:S.positions,token:S.token,env:S.env,events:S.events,closed:S.closed,signals:S.signals,live:S.mode==='live'}))}catch(e){}}
 
 /* ============ MATH ============ */
 const N=x=>{const t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2);const p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p};
@@ -262,7 +262,7 @@ async function liveScanStep(){if(S.mode!=='live'||scanBusy)return;scanBusy=true;
 async function goLive(){S.token=S.token.trim();if(!S.token){S.err='Paste your Tradier API token first.';render();return}
   S.base=S.env==='prod'?'https://api.tradier.com/v1':'https://sandbox.tradier.com/v1';S.mode='live';try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}S.q={};S.hist={};S.lh={};S.earn={};S.chains={};S.cidx=new Map();S.expsBy={};S.opps=[];S.spreads=[];S.scanI=0;S.err='Connecting…';save();render();
   try{await liveQuotes();await Promise.all(['SPY',S.view.sym].map(liveHist));await liveExps(S.view.sym);S.view.exp=pickExp(S.expsBy[S.view.sym]);await liveChain(S.view.sym,S.view.exp);S._cT=Date.now();S.err='';startStream()}catch(e){S.err=netErr(e)}render()}
-function goDemo(){S.mode='demo';if(S.ws){S.ws.onclose=null;S.ws.close();S.ws=null}S.err='';demoInit();computeOpps();render()}
+function goDemo(){S.mode='demo';S.wantLive=false;setTimeout(save,0);if(S.ws){S.ws.onclose=null;S.ws.close();S.ws=null}S.err='';demoInit();computeOpps();render()}
 
 /* ============ ANALYSIS ============ */
 function enrich(o,sym,exp){const S0=S.q[sym]?.last,T=yearsTo(exp),mid=(o.bid+o.ask)/2;const v=(mid>0&&S0?solveIV(o.type,S0,o.strike,T,mid):null)||o.ivFeed||o.vSim||0.3;return{...o,und:sym,exp,mid,iv:v,dte:T*365,S0,...bs(o.type,S0,o.strike,T,v)}}
@@ -907,7 +907,7 @@ function confirmClose(){const p=S.positions.find(x=>x.id===S.sheet.id),ex=parseF
 function delPos(id){S.positions=S.positions.filter(x=>x.id!==id);save();S.sheet=null;render()}
 
 /* ============ BOOT ============ */
-load();ivLoad();demoInit();computeOpps();if(!tourDone())S.sheet={kind:'tour',i:0};render();
+load();ivLoad();demoInit();computeOpps();if(!tourDone())S.sheet={kind:'tour',i:0};render();if(S.token&&S.wantLive)goLive();
 setInterval(ivRecord,60000);
 S.cfg.watch.forEach((s,i)=>setTimeout(()=>ivrNow(s),1500+i*900));
 setInterval(()=>{if(S.mode==='demo')demoTick()},500);
